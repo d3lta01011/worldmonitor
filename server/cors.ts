@@ -14,15 +14,13 @@ const PRODUCTION_PATTERNS: RegExp[] = [
   /^asset:\/\/localhost$/,
 ];
 
-const DEV_PATTERNS: RegExp[] = [
+const LOCALHOST_PATTERNS: RegExp[] = [
   /^https?:\/\/localhost(:\d+)?$/,
   /^https?:\/\/127\.0\.0\.1(:\d+)?$/,
 ];
 
-const ALLOWED_ORIGIN_PATTERNS: RegExp[] =
-  process.env.NODE_ENV === 'production'
-    ? PRODUCTION_PATTERNS
-    : [...PRODUCTION_PATTERNS, ...DEV_PATTERNS];
+// Always include localhost patterns so self-hosted/offline installs work in any NODE_ENV.
+const ALLOWED_ORIGIN_PATTERNS: RegExp[] = [...PRODUCTION_PATTERNS, ...LOCALHOST_PATTERNS];
 
 function isAllowedOrigin(origin: string): boolean {
   return Boolean(origin) && ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));

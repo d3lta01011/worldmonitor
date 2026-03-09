@@ -18,9 +18,11 @@ COPY . .
 # can be added here or via --build-arg for custom builds; see .env.example for the full list.
 ARG VITE_VARIANT=full
 ARG VITE_WS_API_URL=https://api.worldmonitor.app
+ARG OFFLINE_MODE=0
 
 ENV VITE_VARIANT=${VITE_VARIANT}
 ENV VITE_WS_API_URL=${VITE_WS_API_URL}
+ENV OFFLINE_MODE=${OFFLINE_MODE}
 
 # tsc + vite build (see package.json "build" script)
 RUN npm run build

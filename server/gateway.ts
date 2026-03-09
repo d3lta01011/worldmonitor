@@ -170,10 +170,14 @@ export function createDomainGateway(
       return new Response(null, { status: 204, headers: corsHeaders });
     }
 
-    // API key validation (origin-aware)
-    const keyCheck = validateApiKey(request, {
-      forceKey: PREMIUM_RPC_PATHS.has(pathname),
-    });
+    // API key validation (origin-aware).
+    // OFFLINE_MODE=1 disables all API key checks for local/self-hosted usage.
+    const offlineMode = process.env.OFFLINE_MODE === '1';
+    const keyCheck = offlineMode
+      ? { valid: true, required: false }
+      : validateApiKey(request, {
+          forceKey: PREMIUM_RPC_PATHS.has(pathname),
+        });
     if (keyCheck.required && !keyCheck.valid) {
       return new Response(JSON.stringify({ error: keyCheck.error }), {
         status: 401,

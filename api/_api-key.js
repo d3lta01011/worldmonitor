@@ -5,13 +5,15 @@ const DESKTOP_ORIGIN_PATTERNS = [
   /^asset:\/\/localhost$/,
 ];
 
+const LOCALHOST_PATTERNS = [
+  /^https?:\/\/localhost(:\d+)?$/,
+  /^https?:\/\/127\.0\.0\.1(:\d+)?$/,
+];
+
 const BROWSER_ORIGIN_PATTERNS = [
   /^https:\/\/(.*\.)?worldmonitor\.app$/,
   /^https:\/\/worldmonitor-[a-z0-9-]+-elie-[a-z0-9]+\.vercel\.app$/,
-  ...(process.env.NODE_ENV === 'production' ? [] : [
-    /^https?:\/\/localhost(:\d+)?$/,
-    /^https?:\/\/127\.0\.0\.1(:\d+)?$/,
-  ]),
+  ...LOCALHOST_PATTERNS,
 ];
 
 function isDesktopOrigin(origin) {
@@ -32,6 +34,11 @@ function extractOriginFromReferer(referer) {
 }
 
 export function validateApiKey(req, options = {}) {
+  // OFFLINE_MODE=1 bypasses all API key checks for local/self-hosted usage.
+  if (process.env.OFFLINE_MODE === '1') {
+    return { valid: true, required: false };
+  }
+
   const forceKey = options.forceKey === true;
   const key = req.headers.get('X-WorldMonitor-Key');
   // Same-origin browser requests don't send Origin (per CORS spec).
@@ -46,7 +53,13 @@ export function validateApiKey(req, options = {}) {
     return { valid: true, required: true };
   }
 
-  // Trusted browser origin (worldmonitor.app, Vercel previews, localhost dev) — no key needed
+  // Localhost origins — always trusted, bypass all key checks including premium forceKey
+  const isLocalhost = LOCALHOST_PATTERNS.some(p => p.test(origin));
+  if (isLocalhost) {
+    return { valid: true, required: false };
+  }
+
+  // Trusted browser origin (worldmonitor.app, Vercel previews) — no key needed unless forceKey
   if (isTrustedBrowserOrigin(origin)) {
     if (forceKey && !key) {
       return { valid: false, required: true, error: 'API key required' };
