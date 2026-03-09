@@ -64,15 +64,22 @@ Add an ESLint rule or grep pre-commit hook to flag new `innerHTML` usage.
 | Field | Value |
 |---|---|
 | **Severity** | Critical (feature broken in dev) |
-| **Affected** | `vite.config.ts` (line ~148-151) |
+| **Affected** | `vite.config.ts` — `youtubeLivePlugin()` |
 | **Depends on** | — |
+| **Status** | ✅ Fixed |
 
 **Description**
-The `youtubeLivePlugin()` Vite middleware hardcodes `{ videoId: null, channel }` with a TODO comment: *"will implement proper detection later"*.
-This means the LiveNewsPanel falls back to static channel-level video IDs during local development, never resolving the actual live stream.
+The `youtubeLivePlugin()` Vite middleware originally hardcoded `{ videoId: null, channel }`.
 
-**AI instructions**
-Implement the pending live-stream detection using the `youtubei.js` library already in `package.json`, or remove the dev plugin and proxy to the production API route (`/api/youtube/live.js`).
+**Resolution**
+Dev plugin now has full parity with the production edge function (`api/youtube/live.js`):
+- Direct HTML scraping of `youtube.com/@handle/live` with `videoDetails` block parsing
+- HLS manifest URL extraction for native desktop playback
+- Channel name extraction (`ownerChannelName` / `author` fallback)
+- `channelExists` detection
+- oEmbed fallback when `videoId` param is passed directly
+- 5-minute in-memory cache per channel to avoid rate limiting
+- Works from residential IPs (home network); datacenter IPs may still be blocked by YouTube
 
 ---
 

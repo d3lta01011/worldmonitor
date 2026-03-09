@@ -510,6 +510,9 @@ function rssProxyPlugin(): Plugin {
 }
 
 function youtubeLivePlugin(): Plugin {
+  const cache = new Map<string, { data: unknown; ts: number }>();
+  const CACHE_TTL = 300_000; // 5 minutes
+
   return {
     name: 'youtube-live',
     configureServer(server) {
@@ -520,6 +523,46 @@ function youtubeLivePlugin(): Plugin {
 
         const url = new URL(req.url, 'http://localhost');
         const channel = url.searchParams.get('channel');
+        const videoIdParam = url.searchParams.get('videoId');
+
+        if (!channel && !videoIdParam) {
+          res.statusCode = 400;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ error: 'Missing channel or videoId parameter' }));
+          return;
+        }
+
+        const cacheKey = `${channel || ''}:${videoIdParam || ''}`;
+        const cached = cache.get(cacheKey);
+        if (cached && Date.now() - cached.ts < CACHE_TTL) {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Cache-Control', 'public, max-age=300');
+          res.end(JSON.stringify(cached.data));
+          return;
+        }
+
+        // oEmbed lookup when videoId is provided directly
+        if (videoIdParam && /^[A-Za-z0-9_-]{11}$/.test(videoIdParam)) {
+          try {
+            const oembedRes = await fetch(
+              `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoIdParam}&format=json`,
+              { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' } },
+            );
+            if (oembedRes.ok) {
+              const data = await oembedRes.json();
+              const result = { channelName: data.author_name || null, title: data.title || null, videoId: videoIdParam };
+              cache.set(cacheKey, { data: result, ts: Date.now() });
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Cache-Control', 'public, max-age=3600');
+              res.end(JSON.stringify(result));
+              return;
+            }
+          } catch { /* oEmbed failed — return minimal */ }
+          const result = { channelName: null, title: null, videoId: videoIdParam };
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(result));
+          return;
+        }
 
         if (!channel) {
           res.statusCode = 400;
@@ -540,13 +583,25 @@ function youtubeLivePlugin(): Plugin {
           });
 
           if (!ytRes.ok) {
+            const result = { videoId: null, channelExists: false, channel };
+            cache.set(cacheKey, { data: result, ts: Date.now() });
             res.setHeader('Content-Type', 'application/json');
             res.setHeader('Cache-Control', 'public, max-age=300');
-            res.end(JSON.stringify({ videoId: null, channel }));
+            res.end(JSON.stringify(result));
             return;
           }
 
           const html = await ytRes.text();
+          const channelExists = html.includes('"channelId"') || html.includes('og:url');
+
+          // Extract channel name
+          let channelName: string | null = null;
+          const ownerMatch = html.match(/"ownerChannelName"\s*:\s*"([^"]+)"/);
+          if (ownerMatch) channelName = ownerMatch[1];
+          else {
+            const am = html.match(/"author"\s*:\s*"([^"]+)"/);
+            if (am) channelName = am[1];
+          }
 
           // Scope both fields to the same videoDetails block so we don't
           // combine a videoId from one object with isLive from another.
@@ -561,9 +616,18 @@ function youtubeLivePlugin(): Plugin {
             }
           }
 
+          // Extract HLS manifest URL for native video playback
+          let hlsUrl: string | null = null;
+          const hlsMatch = html.match(/"hlsManifestUrl"\s*:\s*"([^"]+)"/);
+          if (hlsMatch && videoId) {
+            hlsUrl = hlsMatch[1].replace(/\\u0026/g, '&');
+          }
+
+          const result = { videoId, isLive: videoId !== null, channelExists, channelName, hlsUrl, channel };
+          cache.set(cacheKey, { data: result, ts: Date.now() });
           res.setHeader('Content-Type', 'application/json');
           res.setHeader('Cache-Control', 'public, max-age=300');
-          res.end(JSON.stringify({ videoId, isLive: videoId !== null, channel }));
+          res.end(JSON.stringify(result));
         } catch (error) {
           console.error(`[YouTube Live] Error:`, error);
           res.statusCode = 500;
